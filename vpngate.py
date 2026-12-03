@@ -423,36 +423,36 @@ def check_one(node, session):
 
 
 def check_all(nodes, session):
-  """32 并发 (与网页端一致)。单节点失败不影响整体; 但区分'节点不可用'与'Worker 异常'。
-  Worker 异常 (网络错误/非 200/坏 JSON, 多为 Worker 瞬间过载) 的节点重试一次;
-  节点本身 dial 失败的不重试 (避免给已过载的 Worker 加压)。"""
-  results = []
-  with ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
-    futures = [pool.submit(check_one, n, session) for n in nodes]
-    for fut in as_completed(futures):
-      results.append(fut.result())
+    """32 并发 (与网页端一致)。单节点失败不影响整体; 但区分'节点不可用'与'Worker 异常'。
+    Worker 异常 (网络错误/非 200/坏 JSON, 多为 Worker 瞬间过载) 的节点重试一次;
+    节点本身 dial 失败的不重试 (避免给已过载的 Worker 加压)。"""
+    results = []
+    with ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
+        futures = [pool.submit(check_one, n, session) for n in nodes]
+        for fut in as_completed(futures):
+            results.append(fut.result())
     # 重试一次 Worker 异常的节点 (瞬时过载/网络抖动造成的误杀)
     retry_nodes = [r for r in results if not r.get("success") and r.get("worker_error")]
     if retry_nodes:
-      log("CLOUDFLARE WORKER", f"Worker 异常节点重试一次: {len(retry_nodes)} (等待 {RETRY_DELAY:g}s)")
-      time.sleep(RETRY_DELAY)
-      by_key = {(r["host"], r["port"]): r for r in results}
-              with ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
-                futs = [
-                  pool.submit(
+        log("CLOUDFLARE WORKER", f"Worker 异常节点重试一次: {len(retry_nodes)} (等待 {RETRY_DELAY:g}s)")
+        time.sleep(RETRY_DELAY)
+        by_key = {(r["host"], r["port"]): r for r in results}
+        with ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
+            futs = [
+                pool.submit(
                     check_one,
                     {"host": r["host"], "port": r["port"], "ip": r.get("ip", ""),
                      "country": r.get("country", ""), "country_code": r.get("country_code", "")},
                     session,
-                  )
-                  for r in retry_nodes
-                ]
-                for fut in as_completed(futs):
-                  new = fut.result()
-                  by_key[(new["host"], new["port"])] = new
-              results = list(by_key.values())
-recovered = sum(1 for r in retry_nodes if by_key[(r["host"], r["port"])].get("success"))
-log("CLOUDFLARE WORKER", f"重试恢复: {recovered}/{len(retry_nodes)}")
+                )
+                for r in retry_nodes
+            ]
+            for fut in as_completed(futs):
+                new = fut.result()
+                by_key[(new["host"], new["port"])] = new
+        results = list(by_key.values())
+        recovered = sum(1 for r in retry_nodes if by_key[(r["host"], r["port"])].get("success"))
+        log("CLOUDFLARE WORKER", f"重试恢复: {recovered}/{len(retry_nodes)}")
     return results
 
 
@@ -521,22 +521,22 @@ def build_chains_text(data):
     for cname, grp in ordered:
         code = str(grp.get("code") or "?").upper()
         zh = COUNTRY_ZH.get(code) or (code if code and code != "?" else cname)
-                nodes = sorted(
-                  [n for n in grp["nodes"] if n.get("residential") == "residential"],
-                  key=lambda n: (
-                    n.get("latency_ms") is None,
-                    n.get("latency_ms") or 0,
-                    n.get("host") or "",
-                  ),
-                )
-      if not nodes:
-        continue
+        nodes = sorted(
+            [n for n in grp["nodes"] if n.get("residential") == "residential"],
+            key=lambda n: (
+                n.get("latency_ms") is None,
+                n.get("latency_ms") or 0,
+                n.get("host") or "",
+            ),
+        )
+        if not nodes:
+            continue
         lines.append("")
         lines.append(
-          f"# ---- {zh} {code} · {len(nodes)} 住宅节点 ----"
+            f"# ---- {zh} {code} · {len(nodes)} 住宅节点 ----"
         )
         for i, n in enumerate(nodes, 1):
-          lines.append(f"{zh}-住宅-{i:02d}$sstp://vpn:vpn@{n['host']}:{n['port']}")
+            lines.append(f"{zh}-住宅-{i:02d}$sstp://vpn:vpn@{n['host']}:{n['port']}")
     return "\n".join(lines) + "\n"
 
 
@@ -581,24 +581,24 @@ def build_hosts_text(data):
     for cname, grp in ordered:
         code = str(grp.get("code") or "?").upper()
         zh = COUNTRY_ZH.get(code) or (code if code and code != "?" else cname)
-                nodes = sorted(
-                  [n for n in grp["nodes"] if n.get("residential") == "residential"],
-                  key=lambda n: (
-                    n.get("latency_ms") is None,
-                    n.get("latency_ms") or 0,
-                    n.get("host") or "",
-                  ),
-                )
-if not nodes:
-  continue
-lines.append("")
-lines.append(
-  f"# ---- {zh} {code} · {len(nodes)} 住宅节点 ----"
-)
-for i, n in enumerate(nodes, 1):
-  entry = edge[idx % len(edge)]
-idx += 1
-lines.append(f"{entry}#{zh}-住宅-{i:02d}$sstp://vpn:vpn@{n['host']}:{n['port']}")
+        nodes = sorted(
+            [n for n in grp["nodes"] if n.get("residential") == "residential"],
+            key=lambda n: (
+                n.get("latency_ms") is None,
+                n.get("latency_ms") or 0,
+                n.get("host") or "",
+            ),
+        )
+        if not nodes:
+            continue
+        lines.append("")
+        lines.append(
+            f"# ---- {zh} {code} · {len(nodes)} 住宅节点 ----"
+        )
+        for i, n in enumerate(nodes, 1):
+            entry = edge[idx % len(edge)]
+            idx += 1
+            lines.append(f"{entry}#{zh}-住宅-{i:02d}$sstp://vpn:vpn@{n['host']}:{n['port']}")
     return "\n".join(lines) + "\n"
 
 
@@ -661,18 +661,18 @@ def build_sub_text(data):
     for cname, grp in ordered:
         code = str(grp.get("code") or "?").upper()
         zh = COUNTRY_ZH.get(code) or (code if code and code != "?" else cname)
-                nodes = sorted(
-                  [n for n in grp["nodes"] if n.get("residential") == "residential"],
-                  key=lambda n: (
-                    n.get("latency_ms") is None,
-                    n.get("latency_ms") or 0,
-                    n.get("host") or "",
-                  ),
-                )
-if not nodes:
-  continue
-for i, n in enumerate(nodes, 1):
-  name = f"{zh}-住宅-{i:02d}"
+        nodes = sorted(
+            [n for n in grp["nodes"] if n.get("residential") == "residential"],
+            key=lambda n: (
+                n.get("latency_ms") is None,
+                n.get("latency_ms") or 0,
+                n.get("host") or "",
+            ),
+        )
+        if not nodes:
+            continue
+        for i, n in enumerate(nodes, 1):
+            name = f"{zh}-住宅-{i:02d}"
             chain = {"type": "sstp", **_socks5_account(f"vpn:vpn@{n['host']}:{n['port']}", 443)}
             chain_json = json.dumps(chain, separators=(",", ":"))
             enc = _b64_secret_encode(chain_json, EDT_UUID)
