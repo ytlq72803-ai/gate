@@ -57,6 +57,7 @@ WORKER_CHECK_URL = os.environ.get(
 WORKER_USER_AGENT = "Mozilla/5.0 (gate-checker)"
 CONCURRENCY = max(1, int(os.environ.get("CHECK_CONCURRENCY", "32")))   # 与 Worker 网页端一致的并发模型
 CHECK_TIMEOUT = float(os.environ.get("CHECK_TIMEOUT", "90"))          # 单请求客户端超时 (秒)
+RETRY_DELAY = float(os.environ.get("CHECK_RETRY_DELAY", "5"))        # Worker 异常重试前等待 (秒)
 MAX_CHECK_NODES = int(os.environ.get("MAX_CHECK_NODES", "0"))         # 0=不限; 本地测试可设小值
 HTTP_TIMEOUT = int(os.environ.get("HTTP_TIMEOUT", "60"))              # 拉取数据源超时
 PUBLIC_DIR = os.environ.get("PUBLIC_DIR", os.path.join(REPO_DIR, "public"))
@@ -422,12 +423,36 @@ def check_one(node, session):
 
 
 def check_all(nodes, session):
-    """32 并发 (与网页端一致)。单节点失败不影响整体; 但区分'节点不可用'与'Worker 异常'。"""
-    results = []
-    with ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
-        futures = [pool.submit(check_one, n, session) for n in nodes]
-        for fut in as_completed(futures):
-            results.append(fut.result())
+  """32 并发 (与网页端一致)。单节点失败不影响整体; 但区分'节点不可用'与'Worker 异常'。
+  Worker 异常 (网络错误/非 200/坏 JSON, 多为 Worker 瞬间过载) 的节点重试一次;
+  节点本身 dial 失败的不重试 (避免给已过载的 Worker 加压)。"""
+  results = []
+  with ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
+    futures = [pool.submit(check_one, n, session) for n in nodes]
+    for fut in as_completed(futures):
+      results.append(fut.result())
+    # 重试一次 Worker 异常的节点 (瞬时过载/网络抖动造成的误杀)
+    retry_nodes = [r for r in results if not r.get("success") and r.get("worker_error")]
+    if retry_nodes:
+      log("CLOUDFLARE WORKER", f"Worker 异常节点重试一次: {len(retry_nodes)} (等待 {RETRY_DELAY:g}s)")
+      time.sleep(RETRY_DELAY)
+      by_key = {(r["host"], r["port"]): r for r in results}
+              with ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
+                futs = [
+                  pool.submit(
+                    check_one,
+                    {"host": r["host"], "port": r["port"], "ip": r.get("ip", ""),
+                     "country": r.get("country", ""), "country_code": r.get("country_code", "")},
+                    session,
+                  )
+                  for r in retry_nodes
+                ]
+                for fut in as_completed(futs):
+                  new = fut.result()
+                  by_key[(new["host"], new["port"])] = new
+              results = list(by_key.values())
+recovered = sum(1 for r in retry_nodes if by_key[(r["host"], r["port"])].get("success"))
+log("CLOUDFLARE WORKER", f"重试恢复: {recovered}/{len(retry_nodes)}")
     return results
 
 
