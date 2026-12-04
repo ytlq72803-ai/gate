@@ -48,7 +48,7 @@ jobs:
           printf '%s\n' "${{ secrets.GATE_DEPLOY_KEY }}" > ~/.ssh/gate-deploy
           chmod 600 ~/.ssh/gate-deploy
           ssh-keyscan -H 38.114.89.234 >> ~/.ssh/known_hosts 2>/dev/null
-          scp -r -i ~/.ssh/gate-deploy public/* root@38.114.89.234:/var/www/gate-private/${{ secrets.GATE_PATH }}/
+          scp -r -i ~/.ssh/gate-deploy public/* gatepush@38.114.89.234:/var/www/gate-private/${{ secrets.GATE_PATH }}/
           code=$(curl -s -o /dev/null -w '%{http_code}' "https://sdcloud.de5.net/${{ secrets.GATE_PATH }}/hosts.txt")
           echo "publish check http: $code"
           [ "$code" = "200" ] || exit 1
